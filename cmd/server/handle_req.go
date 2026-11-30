@@ -1,0 +1,143 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+	"treenity/protocol"
+)
+
+func HandleRequest(req protocol.Request, s *Server) {
+	switch r := req.(type) {
+	case protocol.CreateReq:
+		handleCreate(r, s)
+	case protocol.ProduceReq:
+		handleProduce(r, s)
+	case protocol.SubscribeReq:
+		handleSubscribe(r, s)
+	case protocol.CommitReq:
+		handleCommit(r, s)
+	case protocol.ListReq:
+		handleList(r, s)
+	case protocol.InfoReq:
+		handleInfo(r, s)
+	default:
+	}
+}
+
+func handleCreate(r protocol.CreateReq, s *Server) {
+	if err := CreateTopic(r, s.topics); err != nil {
+		fmt.Fprintln(os.Stderr, "create:", err)
+	}
+}
+
+func handleProduce(r protocol.ProduceReq, s *Server) {
+	t, exists := s.topics[r.Topic]
+	if !exists {
+		fmt.Fprintln(os.Stderr,
+			"produce: topic not found")
+		return
+	}
+	t.messages <- r
+}
+
+func handleSubscribe(r protocol.SubscribeReq, s *Server) {
+	if _, exists := s.topics[r.Topic]; !exists {
+		Reply(r.PID,
+			int(protocol.StatusClient),
+			"topic: not found")
+		return
+	}
+	clientIPC := fmt.Sprintf("%s.%s", s.IPC, r.Name)
+	client := s.clients.Get(r.Name)
+	if client == nil {
+		client = &ClientMeta{
+			Name:      r.Name,
+			Topic:     r.Topic,
+			Prefix:    r.Prefix,
+			IPC:       clientIPC,
+			Connected: true,
+			LastSeen:  time.Now(),
+		}
+		if r.HassOffset {
+			client.Offset = r.Offset
+		}
+		s.clients.Insert(client)
+	} else {
+		if client.Connected {
+			Reply(r.PID,
+				int(protocol.StatusClient),
+				"client already connected")
+			return
+		} else {
+			offset := client.Offset
+			if r.HassOffset {
+				offset = r.Offset
+			} else {
+				if r.Topic != client.Topic {
+					offset = 0
+				}
+			}
+			client.Prefix = r.Prefix
+			client.Topic = r.Topic
+			client.Offset = offset
+			client.Connected = true
+			client.LastSeen = time.Now()
+		}
+	}
+}
+
+func handleCommit(r protocol.CommitReq, s *Server) {
+	client := s.clients.Get(r.Client)
+	client.Offset = r.Offset
+}
+
+func handleList(r protocol.ListReq, s *Server) {
+	if None := len(s.topics); None == 0 {
+		Reply(r.PID,
+			int(protocol.StatusClient),
+			"no topics yet")
+		return
+	}
+	topics := []string{}
+	for _, t_name := range s.topics {
+		topics = append(topics, t_name.name)
+	}
+	Reply(r.PID, int(protocol.StatusOK), fmt.Sprintln(strings.Join(topics, ",")))
+}
+
+func BuildInfoJSON(info ClientInfo) (string, error) {
+	msg, err := json.Marshal(info)
+	if err != nil {
+		return "", err
+	}
+	return string(msg), nil
+}
+
+func handleInfo(r protocol.InfoReq, s *Server) {
+	client := s.clients.Get(r.Client)
+	if client == nil {
+		Reply(r.PID,
+			int(protocol.StatusClient),
+			"client not found")
+		return
+	}
+	info := ClientInfo{
+		Client: client.Name,
+		Topic:  client.Topic,
+		Offset: client.Offset,
+		Prefix: client.Prefix,
+		IPC:    client.IPC,
+	}
+	msg, err := BuildInfoJSON(info)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "json.Marshal failed")
+		Reply(r.PID,
+			int(protocol.StatusGeneral),
+			"json.Marshal failed")
+		return
+	}
+	Reply(r.PID, int(protocol.StatusOK), string(msg))
+}

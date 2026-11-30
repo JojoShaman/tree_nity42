@@ -7,7 +7,7 @@ import (
 	"io"
 )
 
-const MaxBodySize = 2024
+const MaxBodySize = 1024
 const HeaderSize = 9
 
 type Reader struct {

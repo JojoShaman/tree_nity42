@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 	"treenity/protocol"
 )
 
@@ -41,6 +40,14 @@ type Consumer struct {
 	notify chan struct{}
 }
 
+type ClientInfo struct {
+	Client string `json:"client"`
+	Topic  string `json:"topic"`
+	Offset uint32 `json:"offset"`
+	Prefix string `json:"prefix"`
+	IPC    string `json:"ipc"`
+}
+
 func Reply(pid uint32, status int, message string) error {
 	clientPath := fmt.Sprintf("%s%d", ReplyFifoPath, pid)
 	f, err := os.OpenFile(clientPath, os.O_WRONLY|syscall.O_NONBLOCK, 0)
@@ -66,52 +73,6 @@ func waitRequest(ch chan protocol.Request, f io.Reader) {
 	}
 }
 
-func handleSubscribe(r protocol.SubscribeReq, s *Server) {
-	if _, exists := s.topics[r.Topic]; !exists {
-		Reply(r.PID,
-			int(protocol.StatusClient),
-			"topic: not found")
-		return
-	}
-	clientIPC := fmt.Sprintf("%s.%s", s.IPC, r.Name)
-	client := s.clients.Get(r.Name)
-	if client == nil {
-		client = &ClientMeta{
-			Name:      r.Name,
-			Topic:     r.Topic,
-			Prefix:    r.Prefix,
-			IPC:       clientIPC,
-			Connected: true,
-			LastSeen:  time.Now(),
-		}
-		if r.HassOffset {
-			client.Offset = r.Offset
-		}
-		s.clients.Insert(client)
-	} else {
-		if client.Connected {
-			Reply(r.PID,
-				int(protocol.StatusClient),
-				"client already connected")
-			return
-		} else {
-			offset := client.Offset
-			if r.HassOffset {
-				offset = r.Offset
-			} else {
-				if r.Topic != client.Topic {
-					offset = 0
-				}
-			}
-			client.Prefix = r.Prefix
-			client.Topic = r.Topic
-			client.Offset = offset
-			client.Connected = true
-			client.LastSeen = time.Now()
-		}
-	}
-}
-
 func run() error {
 	server := Server{topics: make(map[string]*Topic)}
 	server.IPC = fmt.Sprintf(
@@ -133,22 +94,7 @@ loop:
 		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 		select {
 		case req := <-reqCh:
-			switch r := req.(type) {
-			case protocol.CreateReq:
-				if err := CreateTopic(r, server.topics); err != nil {
-					fmt.Fprintln(os.Stderr, "create:", err)
-				}
-			case protocol.ProduceReq:
-				t, exists := server.topics[r.Topic]
-				if !exists {
-					fmt.Fprintln(os.Stderr, "produce: topic not found")
-					break
-				}
-				t.messages <- r
-			case protocol.SubscribeReq:
-				handleSubscribe(r, &server)
-			default:
-			}
+			HandleRequest(req, &server)
 		case <-sigCh:
 			fmt.Printf("\nserver stopped safely\n")
 			break loop
