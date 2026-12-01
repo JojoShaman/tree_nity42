@@ -8,10 +8,10 @@ import (
 func TestInfo(t *testing.T) {
 	info := ClientInfo{
 		Client: "client0",
-		Topic:  "user_prout",
+		Topic:  "user_events",
 		Offset: 4,
-		Prefix: "user_prout",
-		IPC:    "tmp/treenity/proutprout.server",
+		Prefix: "user_events",
+		IPC:    "tmp/treenity.server.12345",
 	}
 	want, err := json.Marshal(info)
 	if err == nil {
