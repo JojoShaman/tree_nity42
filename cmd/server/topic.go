@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"sync"
 	"treenity/protocol"
 )
@@ -12,9 +13,10 @@ type Topic struct {
 	filter   PrefixFilter
 	messages chan protocol.ProduceReq
 	requests chan protocol.Request
+	server   *Server
 }
 
-func (t *Topic) run() {
+func (t *Topic) run(s *Server) {
 	for {
 		req := <-t.requests
 		switch r := req.(type) {
@@ -31,10 +33,47 @@ func (t *Topic) run() {
 				}
 			}
 		case protocol.SubscribeReq:
+			consumer := &Consumer{
+				name:   r.Name,
+				prefix: r.Prefix,
+				fifo:   strings.Join([]string{s.IPC, string(r.PID)}, ".")}
+			t.filter.Insert(r.Prefix, consumer)
+			// go deliver(consumer, s)
 		case protocol.DisconnectReq:
 		}
 	}
 }
+
+// func sendMessage(key string, value string, f *os.File) {
+// 	message := [][]byte{
+// 		[]byte(key),
+// 		[]byte(value)}
+// 	f.Write(bytes.Join(message, []byte("")))
+// }
+
+// func deliver(c *Consumer, s *Server) error {
+// 	f, err := os.OpenFile(c.fifo, os.O_RDWR, 0666)
+// 	if err != nil {
+// 		return err
+// 	}
+// 	defer f.Close()
+// 	client := s.clients.Get(c.name)
+// 	sigCh := make(chan os.Signal, 1)
+// 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+// loop:
+// 	for {
+// 		select {
+// 		case <-c.notify:
+// 			messages := s.topics[client.Topic].storage
+// 			for _, m := range messages {
+// 				sendMessage(m.key, m.value, f)
+// 			}
+// 		case <-sigCh:
+// 			break loop
+// 		}
+// 	}
+// 	return errors.New("client disconnected")
+// }
 
 func CreateTopic(request protocol.CreateReq, s *Server) error {
 	topics := s.topics
@@ -44,10 +83,11 @@ func CreateTopic(request protocol.CreateReq, s *Server) error {
 	t := &Topic{
 		name:     request.Topic,
 		filter:   PrefixFilter{root: newNode()},
-		messages: make(chan protocol.ProduceReq)}
+		messages: make(chan protocol.ProduceReq),
+		server:   s}
 	topics[request.Topic] = t
 	s.t_list = append(s.t_list, t.name)
-	go t.run()
+	go t.run(s)
 	if err := Reply(request.PID, 0, "topic created"); err != nil {
 		return err
 	}

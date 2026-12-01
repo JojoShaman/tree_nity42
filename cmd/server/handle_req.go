@@ -65,8 +65,6 @@ func handleSubscribe(r protocol.SubscribeReq, s *Server) {
 			client.Offset = r.Offset
 		}
 		s.clients.Insert(client)
-		test := s.clients.Get(client.Name)
-		fmt.Printf("%s subscribed to %s topic", test.Name, test.Topic)
 	} else {
 		if client.Connected {
 			Reply(r.PID,

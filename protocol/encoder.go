@@ -1,0 +1,125 @@
+package protocol
+
+import (
+	"encoding/binary"
+	"fmt"
+	"strconv"
+)
+
+func createEncode(rType byte, pid uint32, body string) []byte {
+	buff := make([]byte, 9+len(body))
+	buff[0] = rType
+	binary.LittleEndian.PutUint32(buff[1:5], pid)
+	binary.LittleEndian.PutUint32(buff[5:9], uint32(len(body)))
+	copy(buff[9:], []byte(body))
+	return buff
+}
+
+func listEncode(rType byte, pid uint32) []byte {
+	buff := make([]byte, 9)
+	buff[0] = rType
+	binary.LittleEndian.PutUint32(buff[1:5], pid)
+	binary.LittleEndian.PutUint32(buff[5:9], uint32(0))
+	return buff
+}
+
+func infoEncode(rType byte, pid uint32, args []string) ([]byte, error) {
+	if len(args) < 4 {
+		return nil, fmt.Errorf(
+			"missing arguments for info;\n%s", Usage)
+	}
+	subName := args[3]
+	buff := make([]byte, 9+len(subName))
+	buff[0] = rType
+	binary.LittleEndian.PutUint32(buff[1:5], pid)
+	binary.LittleEndian.PutUint32(buff[5:9], uint32(len(subName)))
+	copy(buff[9:], []byte(subName))
+	return buff, nil
+}
+
+func subscribeEncode(
+	rType byte, pid uint32, args []string) ([]byte, bool, error) {
+	if len(args) < 5 {
+		return nil, false, fmt.Errorf(
+			"missing arguments for subscribe;\n%s", Usage)
+	}
+	topic, name := args[3], args[4]
+	var prefix string
+	var offset uint32
+	var hasOffset, raw bool
+
+	for i := 5; i < len(args); i++ {
+		switch args[i] {
+		case "--raw":
+			raw = true
+		case "--prefix":
+			i++
+			if i >= len(args) {
+				return nil, false, fmt.Errorf(
+					"--prefix needs a value;\n%s", Usage)
+			}
+			prefix = args[i]
+		case "--offset":
+			i++
+			if i >= len(args) {
+				return nil, false, fmt.Errorf(
+					"--offset needs a value;\n%s", Usage)
+			}
+			n, err := strconv.ParseUint(args[i], 10, 32)
+			if err != nil {
+				return nil, false, fmt.Errorf(
+					"invalid offset: %s", args[i])
+			}
+			offset = uint32(n)
+			hasOffset = true
+		default:
+			return nil, false, fmt.Errorf(
+				"unknown option %s;\n%s", args[i], Usage)
+		}
+	}
+
+	bodyLen := 1 + 4 + 3*4 + len(topic) + len(name) + len(prefix)
+	buff := make([]byte, 9+bodyLen)
+	buff[0] = rType
+	binary.LittleEndian.PutUint32(buff[1:5], pid)
+	binary.LittleEndian.PutUint32(buff[5:9], uint32(bodyLen))
+
+	pos := 9
+	if hasOffset {
+		buff[pos] = 1
+	}
+	pos++
+	binary.LittleEndian.PutUint32(buff[pos:], offset)
+	pos += 4
+	for _, s := range []string{topic, name, prefix} {
+		binary.LittleEndian.PutUint32(buff[pos:], uint32(len(s)))
+		pos += 4
+		pos += copy(buff[pos:], s)
+	}
+	return buff, raw, nil
+}
+
+func Encode(args []string, pid uint32) ([]byte, error) {
+	req := args[2]
+	switch req {
+	case "create":
+		if len(args) != 4 {
+			return nil, fmt.Errorf(
+				"missing arguments for create;\n%s", Usage)
+		}
+		return createEncode(
+			TypeCreate, pid, args[3]), nil
+	case "list":
+		return listEncode(
+			TypeList, pid), nil
+	case "info":
+		return infoEncode(
+			TypeInfo, pid, args)
+	case "subscribe":
+		r, _, err := subscribeEncode(
+			TypeSubscribe, pid, args)
+		return r, err
+	}
+
+	return []byte{}, fmt.Errorf("invalid request")
+}
