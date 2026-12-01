@@ -24,6 +24,7 @@ const ReplyFifoPath = "/tmp/treenity.reply."
 
 type Server struct {
 	topics  map[string]*Topic
+	t_list  []string
 	clients *Hashtable
 	IPC     string
 }

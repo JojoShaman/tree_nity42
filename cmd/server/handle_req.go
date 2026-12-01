@@ -28,7 +28,7 @@ func HandleRequest(req protocol.Request, s *Server) {
 }
 
 func handleCreate(r protocol.CreateReq, s *Server) {
-	if err := CreateTopic(r, s.topics); err != nil {
+	if err := CreateTopic(r, s); err != nil {
 		fmt.Fprintln(os.Stderr, "create:", err)
 	}
 }
@@ -95,17 +95,13 @@ func handleCommit(r protocol.CommitReq, s *Server) {
 }
 
 func handleList(r protocol.ListReq, s *Server) {
-	if None := len(s.topics); None == 0 {
+	if None := len(s.t_list); None == 0 {
 		Reply(r.PID,
 			int(protocol.StatusClient),
 			"no topics yet")
 		return
 	}
-	topics := []string{}
-	for _, t_name := range s.topics {
-		topics = append(topics, t_name.name)
-	}
-	Reply(r.PID, int(protocol.StatusOK), fmt.Sprintln(strings.Join(topics, ",")))
+	Reply(r.PID, int(protocol.StatusOK), fmt.Sprintln(strings.Join(s.t_list, ",")))
 }
 
 func BuildInfoJSON(info ClientInfo) (string, error) {

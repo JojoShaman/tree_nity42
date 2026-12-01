@@ -36,7 +36,8 @@ func (t *Topic) run() {
 	}
 }
 
-func CreateTopic(request protocol.CreateReq, topics map[string]*Topic) error {
+func CreateTopic(request protocol.CreateReq, s *Server) error {
+	topics := s.topics
 	if _, exists := topics[request.Topic]; exists {
 		Reply(request.PID, 0, "error: topic already exists")
 	}
@@ -45,6 +46,7 @@ func CreateTopic(request protocol.CreateReq, topics map[string]*Topic) error {
 		filter:   PrefixFilter{root: newNode()},
 		messages: make(chan protocol.ProduceReq)}
 	topics[request.Topic] = t
+	s.t_list = append(s.t_list, t.name)
 	go t.run()
 	if err := Reply(request.PID, 0, "topic created"); err != nil {
 		return err
