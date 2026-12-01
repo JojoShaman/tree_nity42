@@ -6,9 +6,26 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"treenity/protocol"
 )
+
+const Usage = `Usage:
+  ./client <ipc_identifier> <command> [arguments]
+
+Commands:
+  create <topic_name>                 create a new topic
+  list                                list all topics
+  produce <topic_name> [--raw]        send messages read from stdin
+  subscribe <topic_name> <name>       receive messages from a topic
+      [--prefix <prefix>]               only keys starting with <prefix>
+      [--offset <offset>]               start at a given offset
+      [--raw]                           binary output
+  info <subscriber_name>              show a subscriber's metadata
+
+Example:
+  ./client /tmp/treenity.server.1234 create user_events`
 
 func createRequest(rType byte, pid uint32, body string) []byte {
 	buff := make([]byte, 9+len(body))
@@ -27,12 +44,98 @@ func listRequest(rType byte, pid uint32) []byte {
 	return buff
 }
 
-func request(args []string, pid uint32) ([]byte, error) {
-	if args[2] == "create" {
-		return createRequest(protocol.TypeCreate, pid, args[3]), nil
+func infoRequest(rType byte, pid uint32, args []string) ([]byte, error) {
+	if len(args) < 4 {
+		return nil, fmt.Errorf(
+			"missing arguments for info;\n%s", Usage)
 	}
-	if args[2] == "list" {
+	subName := args[3]
+	buff := make([]byte, 9+len(subName))
+	buff[0] = rType
+	binary.LittleEndian.PutUint32(buff[1:5], pid)
+	binary.LittleEndian.PutUint32(buff[5:9], uint32(len(subName)))
+	copy(buff[9:], []byte(subName))
+	return buff, nil
+}
+
+func subscribeRequest(
+	rType byte, pid uint32, args []string) ([]byte, bool, error) {
+	if len(args) < 5 {
+		return nil, false, fmt.Errorf(
+			"missing arguments for subscribe;\n%s", Usage)
+	}
+	topic, name := args[3], args[4]
+	var prefix string
+	var offset uint32
+	var hasOffset, raw bool
+
+	for i := 5; i < len(args); i++ {
+		switch args[i] {
+		case "--raw":
+			raw = true
+		case "--prefix":
+			i++
+			if i >= len(args) {
+				return nil, false, fmt.Errorf(
+					"--prefix needs a value;\n%s", Usage)
+			}
+			prefix = args[i]
+		case "--offset":
+			i++
+			if i >= len(args) {
+				return nil, false, fmt.Errorf(
+					"--offset needs a value;\n%s", Usage)
+			}
+			n, err := strconv.ParseUint(args[i], 10, 32)
+			if err != nil {
+				return nil, false, fmt.Errorf(
+					"invalid offset: %s", args[i])
+			}
+			offset = uint32(n)
+			hasOffset = true
+		default:
+			return nil, false, fmt.Errorf(
+				"unknown option %s;\n%s", args[i], Usage)
+		}
+	}
+
+	bodyLen := 1 + 4 + 3*4 + len(topic) + len(name) + len(prefix)
+	buff := make([]byte, 9+bodyLen)
+	buff[0] = rType
+	binary.LittleEndian.PutUint32(buff[1:5], pid)
+	binary.LittleEndian.PutUint32(buff[5:9], uint32(bodyLen))
+
+	pos := 9
+	if hasOffset {
+		buff[pos] = 1
+	}
+	pos++
+	binary.LittleEndian.PutUint32(buff[pos:], offset)
+	pos += 4
+	for _, s := range []string{topic, name, prefix} {
+		binary.LittleEndian.PutUint32(buff[pos:], uint32(len(s)))
+		pos += 4
+		pos += copy(buff[pos:], s)
+	}
+	return buff, raw, nil
+}
+
+func request(args []string, pid uint32) ([]byte, error) {
+	req := args[2]
+	switch req {
+	case "create":
+		if len(args) != 4 {
+			return nil, fmt.Errorf(
+				"missing arguments for create;\n%s", Usage)
+		}
+		return createRequest(protocol.TypeCreate, pid, args[3]), nil
+	case "list":
 		return listRequest(protocol.TypeList, pid), nil
+	case "info":
+		return infoRequest(protocol.TypeInfo, pid, args)
+	case "subscribe":
+		r, _, err := subscribeRequest(protocol.TypeSubscribe, pid, args)
+		return r, err
 	}
 	return []byte{}, fmt.Errorf("invalid request")
 }
@@ -72,9 +175,12 @@ func main() {
 
 func run() error {
 	args := os.Args
+	if len(args) <= 2 {
+		return fmt.Errorf(Usage)
+	}
 	f, err := os.OpenFile(args[1], os.O_WRONLY, 0)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		return err
 	}
 	pid := uint32(os.Getpid())
 	reply_ipc := fmt.Sprintf("/tmp/treenity.reply.%d", pid)

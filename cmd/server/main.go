@@ -75,7 +75,9 @@ func waitRequest(ch chan protocol.Request, f io.Reader) {
 }
 
 func run() error {
-	server := Server{topics: make(map[string]*Topic)}
+	server := Server{
+		topics:  make(map[string]*Topic),
+		clients: NewHashtable()}
 	server.IPC = fmt.Sprintf(
 		"%s%d", ServerFifoPath, uint32(os.Getpid()))
 	os.Remove(server.IPC)

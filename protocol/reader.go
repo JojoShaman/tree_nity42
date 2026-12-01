@@ -16,7 +16,7 @@ type Reader struct {
 	err  error
 }
 
-func (r *Reader) readByte() uint32 {
+func (r *Reader) readByte() byte {
 	if r.err != nil {
 		return 0
 	}
@@ -24,8 +24,8 @@ func (r *Reader) readByte() uint32 {
 		r.err = errors.New("buffer too short")
 		return 0
 	}
-	v := binary.LittleEndian.Uint32(r.body[r.pos : r.pos+1])
-	r.pos += 1
+	v := r.body[r.pos]
+	r.pos++
 	return v
 }
 
