@@ -54,17 +54,51 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	reply, cleanup, err := openReplyFifo(
+
+	reply, cleanReply, err := openReplyFifo(
 		fmt.Sprintf("/tmp/treenity.reply.%d", pid))
 	if err != nil {
 		return err
 	}
-	defer cleanup()
+	defer cleanReply()
+
+	var sub *os.File
+	if args[2] == "subscribe" {
+		var cleanSub func()
+		sub, cleanSub, err = openReplyFifo(
+			fmt.Sprintf("%s.%s", args[1], args[4]))
+		if err != nil {
+			return err
+		}
+		defer cleanSub()
+	}
 
 	if err := sendRequest(args[1], req); err != nil {
 		return err
 	}
-	return waitReply(reply)
+	if err := waitReply(reply); err != nil {
+		return err
+	}
+	if sub == nil {
+		return nil
+	}
+	return consume(sub)
+}
+
+func consume(r io.Reader) error {
+	msgCh := make(chan []byte, 16)
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go waitResponse(r, msgCh)
+
+	for {
+		select {
+		case msg := <-msgCh:
+			fmt.Println(string(msg))
+		case <-sigCh:
+			return nil
+		}
+	}
 }
 
 func openReplyFifo(path string) (*os.File, func(), error) {

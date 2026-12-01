@@ -87,6 +87,9 @@ func handleSubscribe(r protocol.SubscribeReq, s *Server) {
 			client.LastSeen = time.Now()
 		}
 	}
+	Reply(r.PID,
+		int(protocol.StatusOK),
+		fmt.Sprintf("subscribed to %s", client.Topic))
 }
 
 func handleCommit(r protocol.CommitReq, s *Server) {
