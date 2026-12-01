@@ -20,21 +20,26 @@ func main() {
 	os.Exit(0)
 }
 
-func ReadResponse(r io.Reader) ([]byte, error) {
+type response struct {
+	status  byte
+	payload []byte
+}
+
+func ReadResponse(r io.Reader) (response, error) {
 	header := make([]byte, 5)
 	if _, err := io.ReadFull(r, header); err != nil {
-		return nil, err
+		return response{}, err
 	}
 	msg_len := binary.LittleEndian.Uint32(header[1:5])
 	message := make([]byte, msg_len)
 	if _, err := io.ReadFull(r, message); err != nil {
-		return nil, err
+		return response{}, err
 	}
-	return message, nil
+	return response{status: header[0], payload: message}, nil
 
 }
 
-func waitResponse(r io.Reader, ch chan []byte) {
+func waitResponse(r io.Reader, ch chan response) {
 	for {
 		rep, err := ReadResponse(r)
 		if err != nil {
@@ -82,11 +87,11 @@ func run() error {
 	if sub == nil {
 		return nil
 	}
-	return consume(sub)
+	return consume(sub, args[1], pid, args[4])
 }
 
-func consume(r io.Reader) error {
-	msgCh := make(chan []byte, 16)
+func consume(r io.Reader, fifo string, pid uint32, client string) error {
+	msgCh := make(chan response, 16)
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	go waitResponse(r, msgCh)
@@ -94,9 +99,17 @@ func consume(r io.Reader) error {
 	for {
 		select {
 		case msg := <-msgCh:
-			fmt.Println(string(msg))
+			fmt.Print(string(msg.payload))
 		case <-sigCh:
-			return nil
+			sentinel, err := protocol.DisconnectEncode(
+				protocol.TypeDisconnect, pid, client)
+			if err != nil {
+				return err
+			}
+			if err := sendRequest(fifo, sentinel); err != nil {
+				return err
+			}
+			return errors.New("\ninterrupted")
 		}
 	}
 }
@@ -125,16 +138,19 @@ func sendRequest(ipc string, req []byte) error {
 }
 
 func waitReply(r io.Reader) error {
-	repCh := make(chan []byte, 1)
+	repCh := make(chan response, 1)
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	go waitResponse(r, repCh)
 
 	select {
 	case rep := <-repCh:
-		fmt.Println(string(rep))
+		if rep.status != protocol.StatusOK {
+			return errors.New(string(rep.payload))
+		}
+		fmt.Print(string(rep.payload))
 		return nil
 	case <-sigCh:
-		return errors.New("interrupted")
+		return errors.New("\ninterrupted")
 	}
 }

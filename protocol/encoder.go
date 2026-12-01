@@ -37,6 +37,15 @@ func infoEncode(rType byte, pid uint32, args []string) ([]byte, error) {
 	return buff, nil
 }
 
+func DisconnectEncode(rType byte, pid uint32, clientName string) ([]byte, error) {
+	buff := make([]byte, 9+len(clientName))
+	buff[0] = rType
+	binary.LittleEndian.PutUint32(buff[1:5], pid)
+	binary.LittleEndian.PutUint32(buff[5:9], uint32(len(clientName)))
+	copy(buff[9:], []byte(clientName))
+	return buff, nil
+}
+
 func subscribeEncode(
 	rType byte, pid uint32, args []string) ([]byte, bool, error) {
 	if len(args) < 5 {

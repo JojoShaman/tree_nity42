@@ -23,13 +23,21 @@ func HandleRequest(req protocol.Request, s *Server) {
 		handleList(r, s)
 	case protocol.InfoReq:
 		handleInfo(r, s)
+	case protocol.DisconnectReq:
+		handleDisconnect(r, s)
 	default:
 	}
 }
 
+func handleDisconnect(r protocol.DisconnectReq, s *Server) {
+	client := s.clients.Get(r.Client)
+	client.Connected = false
+	fmt.Fprintf(os.Stderr, "%s disconnected\n", r.Client)
+}
+
 func handleCreate(r protocol.CreateReq, s *Server) {
 	if err := CreateTopic(r, s); err != nil {
-		fmt.Fprintln(os.Stderr, "create:", err)
+		fmt.Fprintf(os.Stderr, "create:%s\n", err)
 	}
 }
 
@@ -104,7 +112,7 @@ func handleList(r protocol.ListReq, s *Server) {
 			"no topics yet")
 		return
 	}
-	Reply(r.PID, int(protocol.StatusOK), fmt.Sprintln(strings.Join(s.t_list, ",")))
+	Reply(r.PID, int(protocol.StatusOK), fmt.Sprint(strings.Join(s.t_list, ",")))
 }
 
 func BuildInfoJSON(info ClientInfo) (string, error) {
@@ -132,7 +140,7 @@ func handleInfo(r protocol.InfoReq, s *Server) {
 	}
 	msg, err := BuildInfoJSON(info)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "json.Marshal failed")
+		fmt.Fprintf(os.Stderr, "json.Marshal failed\n")
 		Reply(r.PID,
 			int(protocol.StatusGeneral),
 			"json.Marshal failed")

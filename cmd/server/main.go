@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -55,6 +56,7 @@ func Reply(pid uint32, status int, message string) error {
 	if err != nil {
 		return err
 	}
+	message += "\n"
 	buff := make([]byte, 5+len(message))
 	buff[0] = byte(status)
 	binary.LittleEndian.PutUint32(buff[1:5], uint32(len(message)))
@@ -84,7 +86,6 @@ func run() error {
 	defer os.Remove(server.IPC)
 	syscall.Mkfifo(server.IPC, 0666)
 	fmt.Println(server.IPC)
-	sigCh := make(chan os.Signal, 1)
 	reqCh := make(chan protocol.Request, 1)
 	if f, err := os.OpenFile(server.IPC, os.O_RDWR, 0); err != nil {
 		return err
@@ -92,17 +93,18 @@ func run() error {
 		defer f.Close()
 		go waitRequest(reqCh, f)
 	}
-loop:
+	return listen(reqCh, &server)
+}
+
+func listen(ch chan protocol.Request, s *Server) error {
+	sigCh := make(chan os.Signal, 1)
 	for {
 		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 		select {
-		case req := <-reqCh:
-			HandleRequest(req, &server)
+		case req := <-ch:
+			HandleRequest(req, s)
 		case <-sigCh:
-			fmt.Printf("\nserver stopped safely\n")
-			break loop
-		default:
+			return errors.New("\nserver stopped safely")
 		}
 	}
-	return nil
 }
