@@ -75,3 +75,16 @@ func ReadRequest(r io.Reader) (Request, error) {
 	}
 	return Decode(header, body)
 }
+
+func ReadResponse(r io.Reader) (Response, error) {
+	header := make([]byte, 5)
+	if _, err := io.ReadFull(r, header); err != nil {
+		return Response{}, err
+	}
+	msg_len := binary.LittleEndian.Uint32(header[1:5])
+	message := make([]byte, msg_len)
+	if _, err := io.ReadFull(r, message); err != nil {
+		return Response{}, err
+	}
+	return Response{Status: header[0], Payload: message}, nil
+}
