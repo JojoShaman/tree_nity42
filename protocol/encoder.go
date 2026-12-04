@@ -108,6 +108,23 @@ func subscribeEncode(
 	return buff, raw, nil
 }
 
+func ProduceEncode(
+	rType byte, pid uint32, topic, key, value string) ([]byte, error) {
+	bodyLen := 3*4 + len(topic) + len(key) + len(value)
+	buff := make([]byte, 9+bodyLen)
+	buff[0] = rType
+	binary.LittleEndian.PutUint32(buff[1:5], pid)
+	binary.LittleEndian.PutUint32(buff[5:9], uint32(bodyLen))
+
+	pos := 9
+	for _, s := range []string{topic, key, value} {
+		binary.LittleEndian.PutUint32(buff[pos:], uint32(len(s)))
+		pos += 4
+		pos += copy(buff[pos:], s)
+	}
+	return buff, nil
+}
+
 func Encode(args []string, pid uint32) ([]byte, error) {
 	req := args[2]
 	switch req {
@@ -128,7 +145,8 @@ func Encode(args []string, pid uint32) ([]byte, error) {
 		r, _, err := subscribeEncode(
 			TypeSubscribe, pid, args)
 		return r, err
+	case "produce":
+		return []byte{}, nil
 	}
-
 	return []byte{}, fmt.Errorf("invalid request")
 }

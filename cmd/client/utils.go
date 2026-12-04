@@ -1,15 +1,81 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 	"treenity/protocol"
 )
+
+type Msg struct {
+	Key   string
+	Value string
+	Error error
+}
+
+func processInput(text string) Msg {
+	before, after, sep := strings.Cut(text, ":")
+	if _, _, sep2 := strings.Cut(after, ":"); sep2 || !sep {
+		return Msg{Key: "", Value: "", Error: &protocol.ExitError{
+			Code: int(protocol.StatusGeneral),
+			Msg:  "\nwrong input format, exptected: key:value"}}
+	}
+	return Msg{Key: before, Value: after, Error: nil}
+}
+
+func scanner(ch chan Msg) {
+	scanner := bufio.NewScanner(os.Stdin)
+	for scanner.Scan() {
+		if m := processInput(scanner.Text()); m.Error != nil {
+			fmt.Fprintln(os.Stderr, "error reading input:", m.Error)
+		} else {
+			ch <- m
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		fmt.Fprintln(os.Stderr, "error reading input:", err)
+	}
+	close(ch)
+}
+
+func Produce(fifo string, pid uint32, topic string) error {
+	produceCh := make(chan Msg, 1)
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go scanner(produceCh)
+	for {
+		select {
+		case publish, ok := <-produceCh:
+			if !ok {
+				return nil
+			}
+			if message, err := protocol.ProduceEncode(
+				protocol.TypeProduce,
+				pid, topic,
+				publish.Key,
+				publish.Value); err != nil {
+				return &protocol.ExitError{
+					Code: int(protocol.StatusGeneral),
+					Msg:  err.Error()}
+			} else {
+				if err := SendRequest(fifo, message); err != nil {
+					return err
+				}
+			}
+
+		case <-sigCh:
+			return &protocol.ExitError{
+				Code: int(protocol.StatusOK),
+				Msg:  "\ninterrupted"}
+		}
+	}
+}
 
 func Consume(r io.Reader, fifo string, pid uint32, client string) error {
 	msgCh := make(chan protocol.Response, 16)

@@ -48,6 +48,7 @@ func handleProduce(r protocol.ProduceReq, s *Server) {
 			"produce: topic not found")
 		return
 	}
+	fmt.Printf("%s:%s", r.Key, r.Value)
 	t.messages <- r
 }
 

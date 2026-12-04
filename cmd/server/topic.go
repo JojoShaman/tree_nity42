@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"strings"
 	"sync"
 	"treenity/protocol"
@@ -76,17 +77,24 @@ func (t *Topic) run(s *Server) {
 // }
 
 func CreateTopic(request protocol.CreateReq, s *Server) error {
-	topics := s.topics
-	if _, exists := topics[request.Topic]; exists {
-		Reply(request.PID, 0, "error: topic already exists")
-	}
 	t := &Topic{
 		name:     request.Topic,
 		filter:   PrefixFilter{root: newNode()},
-		messages: make(chan protocol.ProduceReq),
+		messages: make(chan protocol.ProduceReq, 16),
+		requests: make(chan protocol.Request, 1),
 		server:   s}
-	topics[request.Topic] = t
-	s.t_list = append(s.t_list, t.name)
+	s.mu.Lock()
+	_, exists := s.topics[request.Topic]
+	if !exists {
+		s.topics[request.Topic] = t
+		s.t_list = append(s.t_list, t.name)
+	}
+	s.mu.Unlock()
+	if exists {
+		Reply(request.PID, int(protocol.StatusOK),
+			"error: topic already exists")
+		return errors.New("error: topic already exists")
+	}
 	go t.run(s)
 	if err := Reply(request.PID, 0, "topic created"); err != nil {
 		return err

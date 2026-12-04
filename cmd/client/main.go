@@ -7,7 +7,7 @@ import (
 	"treenity/protocol"
 )
 
-type subOpen struct {
+type fOpen struct {
 	file *os.File
 	err  error
 }
@@ -53,7 +53,7 @@ func run() error {
 	}
 	defer closeReply()
 
-	var subCh chan subOpen
+	var subCh chan fOpen
 	if args[2] == "subscribe" {
 		subPath := fmt.Sprintf("%s.%s", args[1], args[4])
 		rmSub, err := MakeFifo(subPath)
@@ -61,13 +61,15 @@ func run() error {
 			return err
 		}
 		defer rmSub()
-		subCh = make(chan subOpen, 1)
+		subCh = make(chan fOpen, 1)
 		go func() {
 			f, _, err := OpenReplyFifo(subPath, os.O_RDONLY)
-			subCh <- subOpen{f, err}
+			subCh <- fOpen{f, err}
 		}()
 	}
-
+	if args[2] == "produce" {
+		return Produce(args[1], pid, args[3])
+	}
 	if err := SendRequest(args[1], req); err != nil {
 		return err
 	}
@@ -77,13 +79,12 @@ func run() error {
 	if subCh == nil {
 		return nil
 	}
-
-	res := <-subCh
-	if res.err != nil {
+	sub := <-subCh
+	if sub.err != nil {
 		return &protocol.ExitError{
 			Code: int(protocol.StatusGeneral),
-			Msg:  res.err.Error()}
+			Msg:  sub.err.Error()}
 	}
-	defer res.file.Close()
-	return Consume(res.file, args[1], pid, args[4])
+	defer sub.file.Close()
+	return Consume(sub.file, args[1], pid, args[4])
 }

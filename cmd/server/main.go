@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"treenity/protocol"
 )
@@ -28,6 +29,7 @@ type Server struct {
 	t_list  []string
 	clients *Hashtable
 	IPC     string
+	mu      sync.RWMutex
 }
 
 type Message struct {
@@ -70,6 +72,7 @@ func waitRequest(ch chan protocol.Request, f io.Reader) {
 	for {
 		req, err := protocol.ReadRequest(f)
 		if err != nil {
+			fmt.Fprintln(os.Stderr, err.Error())
 			continue
 		}
 		ch <- req
@@ -98,8 +101,8 @@ func run() error {
 
 func listen(ch chan protocol.Request, s *Server) error {
 	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	for {
-		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 		select {
 		case req := <-ch:
 			HandleRequest(req, s)
