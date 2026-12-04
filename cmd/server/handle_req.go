@@ -32,6 +32,7 @@ func HandleRequest(req protocol.Request, s *Server) {
 func handleDisconnect(r protocol.DisconnectReq, s *Server) {
 	client := s.clients.Get(r.Client)
 	client.Connected = false
+	s.topics[client.Topic].requests <- r
 	fmt.Fprintf(os.Stderr, "%s disconnected\n", r.Client)
 }
 
@@ -48,8 +49,7 @@ func handleProduce(r protocol.ProduceReq, s *Server) {
 			"produce: topic not found")
 		return
 	}
-	fmt.Printf("%s:%s", r.Key, r.Value)
-	t.messages <- r
+	t.requests <- r
 }
 
 func handleSubscribe(r protocol.SubscribeReq, s *Server) {
@@ -69,7 +69,13 @@ func handleSubscribe(r protocol.SubscribeReq, s *Server) {
 			IPC:       clientIPC,
 			Connected: true,
 			LastSeen:  time.Now(),
-		}
+			Consumer: &Consumer{
+				name:   r.Name,
+				prefix: r.Prefix,
+				fifo:   clientIPC,
+				notify: make(chan struct{}, 1),
+				done:   make(chan struct{}, 1)}}
+
 		if r.HassOffset {
 			client.Offset = r.Offset
 		}
@@ -96,6 +102,7 @@ func handleSubscribe(r protocol.SubscribeReq, s *Server) {
 			client.LastSeen = time.Now()
 		}
 	}
+	s.topics[client.Topic].requests <- r
 	Reply(r.PID,
 		int(protocol.StatusOK),
 		fmt.Sprintf("subscribed to %s", client.Topic))

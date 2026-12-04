@@ -14,6 +14,7 @@ type ClientMeta struct {
 	IPC       string
 	Connected bool
 	LastSeen  time.Time
+	Consumer  *Consumer
 }
 
 type Hashtable struct {

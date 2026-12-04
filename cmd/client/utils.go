@@ -82,7 +82,6 @@ func Consume(r io.Reader, fifo string, pid uint32, client string) error {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	go waitResponse(r, msgCh)
-
 	for {
 		select {
 		case msg, ok := <-msgCh:

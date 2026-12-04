@@ -42,6 +42,7 @@ type Consumer struct {
 	prefix string
 	fifo   string
 	notify chan struct{}
+	done   chan struct{}
 }
 
 type ClientInfo struct {

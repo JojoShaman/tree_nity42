@@ -1,9 +1,14 @@
 package main
 
 import (
+	"encoding/binary"
 	"errors"
+	"fmt"
+	"os"
+	"os/signal"
 	"strings"
 	"sync"
+	"syscall"
 	"treenity/protocol"
 )
 
@@ -12,7 +17,6 @@ type Topic struct {
 	name     string
 	storage  []Message
 	filter   PrefixFilter
-	messages chan protocol.ProduceReq
 	requests chan protocol.Request
 	server   *Server
 }
@@ -28,59 +32,63 @@ func (t *Topic) run(s *Server) {
 			t.mu.Unlock()
 			consumers := t.filter.Match(r.Key)
 			for _, c := range consumers {
-				select {
-				case c.notify <- struct{}{}:
-				default:
-				}
+				c.notify <- struct{}{}
 			}
 		case protocol.SubscribeReq:
-			consumer := &Consumer{
-				name:   r.Name,
-				prefix: r.Prefix,
-				fifo:   strings.Join([]string{s.IPC, string(r.PID)}, ".")}
-			t.filter.Insert(r.Prefix, consumer)
-			// go deliver(consumer, s)
+			c := s.clients.Get(r.Name)
+			t.filter.Insert(r.Prefix, c.Consumer)
+			go func() {
+				if err := deliver(c.Consumer, s); err != nil {
+					fmt.Fprintln(os.Stderr, err.Error())
+				}
+			}()
 		case protocol.DisconnectReq:
+			c := s.clients.Get(r.Client)
+			c.Consumer.done <- struct{}{}
 		}
 	}
 }
 
-// func sendMessage(key string, value string, f *os.File) {
-// 	message := [][]byte{
-// 		[]byte(key),
-// 		[]byte(value)}
-// 	f.Write(bytes.Join(message, []byte("")))
-// }
+func sendMessage(key string, value string, f *os.File) {
+	message := strings.Join([]string{key, value}, ":")
+	p_len := len(message)
+	buff := make([]byte, 5+p_len)
+	buff[0] = protocol.StatusOK
+	binary.LittleEndian.PutUint32(buff[1:5], uint32(p_len))
+	copy(buff[5:], message)
+	if _, err := f.Write(buff); err != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
+	}
+}
 
-// func deliver(c *Consumer, s *Server) error {
-// 	f, err := os.OpenFile(c.fifo, os.O_RDWR, 0666)
-// 	if err != nil {
-// 		return err
-// 	}
-// 	defer f.Close()
-// 	client := s.clients.Get(c.name)
-// 	sigCh := make(chan os.Signal, 1)
-// 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-// loop:
-// 	for {
-// 		select {
-// 		case <-c.notify:
-// 			messages := s.topics[client.Topic].storage
-// 			for _, m := range messages {
-// 				sendMessage(m.key, m.value, f)
-// 			}
-// 		case <-sigCh:
-// 			break loop
-// 		}
-// 	}
-// 	return errors.New("client disconnected")
-// }
+func deliver(c *Consumer, s *Server) error {
+	f, err := os.OpenFile(c.fifo, os.O_RDWR, 0666)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	client := s.clients.Get(c.name)
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+loop:
+	for {
+		select {
+		case <-c.notify:
+			m := s.topics[client.Topic].storage[client.Offset]
+			sendMessage(m.key, m.value, f)
+		case <-c.done:
+			return nil
+		case <-sigCh:
+			break loop
+		}
+	}
+	return errors.New("client disconnected")
+}
 
 func CreateTopic(request protocol.CreateReq, s *Server) error {
 	t := &Topic{
 		name:     request.Topic,
 		filter:   PrefixFilter{root: newNode()},
-		messages: make(chan protocol.ProduceReq, 16),
 		requests: make(chan protocol.Request, 1),
 		server:   s}
 	s.mu.Lock()

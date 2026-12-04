@@ -65,6 +65,7 @@ func run() error {
 		go func() {
 			f, _, err := OpenReplyFifo(subPath, os.O_RDONLY)
 			subCh <- fOpen{f, err}
+
 		}()
 	}
 	if args[2] == "produce" {
