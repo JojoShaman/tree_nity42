@@ -79,7 +79,7 @@ loop:
 			s.topics[client.Topic].mu.Lock()
 			m := s.topics[client.Topic].storage[client.Offset]
 			for {
-				if m.key == client.Prefix {
+				if client.Prefix == "" || m.key == client.Prefix {
 					s.topics[client.Topic].mu.Unlock()
 					s.mu.Unlock()
 					sendMessage(m.key, m.value, f)

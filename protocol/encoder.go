@@ -134,28 +134,39 @@ func ProduceEncode(
 	return buff, nil
 }
 
-func Encode(args []string, pid uint32) ([]byte, error) {
+type Encoded struct {
+	Req []byte
+	Err error
+	Raw bool
+}
+
+func Encode(args []string, pid uint32) Encoded {
 	req := args[2]
 	switch req {
 	case "create":
 		if len(args) != 4 {
-			return nil, fmt.Errorf(
-				"missing arguments for create;\n%s", Usage)
+			return Encoded{
+				Req: nil,
+				Err: fmt.Errorf(
+					"missing arguments for create;\n%s", Usage),
+				Raw: false}
 		}
-		return createEncode(
-			TypeCreate, pid, args[3]), nil
+		return Encoded{Req: createEncode(
+			TypeCreate, pid, args[3]), Err: nil, Raw: false}
 	case "list":
-		return listEncode(
-			TypeList, pid), nil
+		return Encoded{Req: listEncode(
+			TypeList, pid), Err: nil, Raw: false}
 	case "info":
-		return infoEncode(
-			TypeInfo, pid, args)
+		r, err := infoEncode(TypeInfo, pid, args)
+		return Encoded{Req: r, Err: err, Raw: false}
 	case "subscribe":
-		r, _, err := subscribeEncode(
+		r, raw, err := subscribeEncode(
 			TypeSubscribe, pid, args)
-		return r, err
+		return Encoded{Req: r, Err: err, Raw: raw}
 	case "produce":
-		return []byte{}, nil
+		return Encoded{}
 	}
-	return []byte{}, fmt.Errorf("invalid request")
+	return Encoded{
+		Req: []byte{}, Err: fmt.Errorf("invalid request"),
+		Raw: false}
 }

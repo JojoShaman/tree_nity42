@@ -36,9 +36,9 @@ func run() error {
 			Msg:  protocol.Usage}
 	}
 	pid := uint32(os.Getpid())
-	req, err := protocol.Encode(args, pid)
-	if err != nil {
-		return err
+	r := protocol.Encode(args, pid)
+	if r.Err != nil {
+		return r.Err
 	}
 
 	replyPath := fmt.Sprintf("/tmp/treenity.reply.%d", pid)
@@ -71,7 +71,7 @@ func run() error {
 	if args[2] == "produce" {
 		return Produce(args[1], pid, args[3])
 	}
-	if err := SendRequest(args[1], req); err != nil {
+	if err := SendRequest(args[1], r.Req); err != nil {
 		return err
 	}
 	if err := WaitReply(reply); err != nil {

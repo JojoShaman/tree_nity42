@@ -19,6 +19,14 @@ type Msg struct {
 	Error error
 }
 
+// type MsgRaw struct {
+// 	KeySize   int32
+// 	Key       []byte
+// 	ValueSize int32
+// 	Value     string
+// 	Error     error
+// }
+
 func processInput(text string) Msg {
 	before, after, sep := strings.Cut(text, ":")
 	if _, _, sep2 := strings.Cut(after, ":"); sep2 || !sep {
