@@ -21,20 +21,6 @@ func decodeProduce(body []byte, pid uint32) (ProduceReq, error) {
 	}, nil
 }
 
-func decodeCommit(body []byte, pid uint32) (CommitReq, error) {
-	r := Reader{body: body}
-	client := r.readString()
-	offset := r.readUint32()
-	if r.err != nil {
-		return CommitReq{}, r.err
-	}
-	return CommitReq{
-		Client: client,
-		Offset: offset,
-		Base:   Base{PID: pid},
-	}, nil
-}
-
 func decodeSubscribe(body []byte, pid uint32) (SubscribeReq, error) {
 	r := Reader{body: body}
 	flag := r.readByte() == 1
@@ -60,7 +46,9 @@ func Decode(header, body []byte) (Request, error) {
 	pid := binary.LittleEndian.Uint32(header[1:5])
 	switch h {
 	case TypeCommit:
-		return decodeCommit(body, pid)
+		return CommitReq{
+			Client: string(body),
+			Base:   Base{PID: pid}}, nil
 	case TypeProduce:
 		return decodeProduce(body, pid)
 	case TypeSubscribe:

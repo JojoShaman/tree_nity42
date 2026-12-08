@@ -9,7 +9,8 @@ import (
 	"treenity/protocol"
 )
 
-func HandleRequest(req protocol.Request, s *Server) {
+func HandleRequest(
+	req protocol.Request, s *Server) {
 	switch r := req.(type) {
 	case protocol.CreateReq:
 		handleCreate(r, s)
@@ -29,30 +30,41 @@ func HandleRequest(req protocol.Request, s *Server) {
 	}
 }
 
-func handleDisconnect(r protocol.DisconnectReq, s *Server) {
+func handleDisconnect(
+	r protocol.DisconnectReq, s *Server) {
 	client := s.clients.Get(r.Client)
 	client.Connected = false
 	s.topics[client.Topic].requests <- r
-	fmt.Fprintf(os.Stderr, "%s disconnected\n", r.Client)
+	fmt.Fprintf(os.Stderr,
+		"%s disconnected\n", r.Client)
 }
 
-func handleCreate(r protocol.CreateReq, s *Server) {
+func handleCreate(
+	r protocol.CreateReq, s *Server) {
 	if err := CreateTopic(r, s); err != nil {
-		fmt.Fprintf(os.Stderr, "create:%s\n", err)
+		fmt.Fprintf(os.Stderr,
+			"create:%s\n", err)
 	}
 }
 
-func handleProduce(r protocol.ProduceReq, s *Server) {
+func handleProduce(
+	r protocol.ProduceReq, s *Server) {
+	s.mu.Lock()
 	t, exists := s.topics[r.Topic]
 	if !exists {
 		fmt.Fprintln(os.Stderr,
 			"produce: topic not found")
 		return
 	}
+	t.mu.Lock()
 	t.requests <- r
+	t.mu.Unlock()
+	s.mu.Unlock()
+
 }
 
-func handleSubscribe(r protocol.SubscribeReq, s *Server) {
+func handleSubscribe(
+	r protocol.SubscribeReq, s *Server) {
 	if _, exists := s.topics[r.Topic]; !exists {
 		Reply(r.PID,
 			int(protocol.StatusClient),
@@ -109,8 +121,19 @@ func handleSubscribe(r protocol.SubscribeReq, s *Server) {
 }
 
 func handleCommit(r protocol.CommitReq, s *Server) {
+	s.mu.Lock()
 	client := s.clients.Get(r.Client)
-	client.Offset = r.Offset
+	s.topics[client.Topic].mu.Lock()
+	storageLength := uint32(
+		len(s.topics[client.Topic].storage))
+	s.topics[client.Topic].mu.Unlock()
+	s.mu.Unlock()
+	if client.Offset < storageLength {
+		client.Offset += 1
+		if storageLength-client.Offset > 0 {
+			client.Consumer.notify <- struct{}{}
+		}
+	}
 }
 
 func handleList(r protocol.ListReq, s *Server) {
@@ -120,7 +143,8 @@ func handleList(r protocol.ListReq, s *Server) {
 			"no topics yet")
 		return
 	}
-	Reply(r.PID, int(protocol.StatusOK), fmt.Sprint(strings.Join(s.t_list, ",")))
+	Reply(r.PID, int(protocol.StatusOK),
+		fmt.Sprint(strings.Join(s.t_list, ",")))
 }
 
 func BuildInfoJSON(info ClientInfo) (string, error) {

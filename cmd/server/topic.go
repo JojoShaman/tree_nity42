@@ -44,6 +44,7 @@ func (t *Topic) run(s *Server) {
 			}()
 		case protocol.DisconnectReq:
 			c := s.clients.Get(r.Client)
+			t.filter.Remove(c.Prefix, c.Consumer)
 			c.Consumer.done <- struct{}{}
 		}
 	}
@@ -74,8 +75,24 @@ loop:
 	for {
 		select {
 		case <-c.notify:
+			s.mu.Lock()
+			s.topics[client.Topic].mu.Lock()
 			m := s.topics[client.Topic].storage[client.Offset]
-			sendMessage(m.key, m.value, f)
+			for {
+				if m.key == client.Prefix {
+					s.topics[client.Topic].mu.Unlock()
+					s.mu.Unlock()
+					sendMessage(m.key, m.value, f)
+					break
+				}
+				m = s.topics[client.Topic].storage[client.Offset]
+				if client.Offset >= uint32(len(s.topics[client.Topic].storage)) {
+					s.topics[client.Topic].mu.Unlock()
+					s.mu.Unlock()
+					break
+				}
+				client.Offset += 1
+			}
 		case <-c.done:
 			return nil
 		case <-sigCh:

@@ -90,7 +90,15 @@ func Consume(r io.Reader, fifo string, pid uint32, client string) error {
 					Code: int(protocol.StatusIPC),
 					Msg:  "\nserver not responding"}
 			}
-			fmt.Print(string(msg.Payload))
+			fmt.Println(string(msg.Payload))
+			if commit, err := protocol.CommitEncode(
+				protocol.TypeCommit, pid, client); err != nil {
+				return &protocol.ExitError{
+					Code: int(protocol.StatusGeneral),
+					Msg:  err.Error()}
+			} else {
+				SendRequest(fifo, commit)
+			}
 		case <-sigCh:
 			return disconnect(fifo, pid, client)
 		}

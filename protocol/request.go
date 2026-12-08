@@ -36,7 +36,6 @@ type ProduceReq struct {
 }
 type CommitReq struct {
 	Client string
-	Offset uint32
 	Base
 }
 
