@@ -11,48 +11,48 @@ const MaxBodySize = 1024
 const HeaderSize = 9
 
 type Reader struct {
-	body []byte
-	pos  int
-	err  error
+	Body []byte
+	Pos  int
+	Err  error
 }
 
 func (r *Reader) readByte() byte {
-	if r.err != nil {
+	if r.Err != nil {
 		return 0
 	}
-	if r.pos+1 > len(r.body) {
-		r.err = errors.New("buffer too short")
+	if r.Pos+1 > len(r.Body) {
+		r.Err = errors.New("buffer too short")
 		return 0
 	}
-	v := r.body[r.pos]
-	r.pos++
+	v := r.Body[r.Pos]
+	r.Pos++
 	return v
 }
 
-func (r *Reader) readUint32() uint32 {
-	if r.err != nil {
+func (r *Reader) ReadUint32() uint32 {
+	if r.Err != nil {
 		return 0
 	}
-	if r.pos+4 > len(r.body) {
-		r.err = errors.New("buffer too short")
+	if r.Pos+4 > len(r.Body) {
+		r.Err = errors.New("buffer too short")
 		return 0
 	}
-	v := binary.LittleEndian.Uint32(r.body[r.pos : r.pos+4])
-	r.pos += 4
+	v := binary.LittleEndian.Uint32(r.Body[r.Pos : r.Pos+4])
+	r.Pos += 4
 	return v
 }
 
-func (r *Reader) readString() string {
-	n := r.readUint32()
-	if r.err != nil {
+func (r *Reader) ReadString() string {
+	n := r.ReadUint32()
+	if r.Err != nil {
 		return ""
 	}
-	if r.pos+int(n) > len(r.body) {
-		r.err = errors.New("buffer too short")
+	if r.Pos+int(n) > len(r.Body) {
+		r.Err = errors.New("buffer too short")
 		return ""
 	}
-	v := string(r.body[r.pos : r.pos+int(n)])
-	r.pos += int(n)
+	v := string(r.Body[r.Pos : r.Pos+int(n)])
+	r.Pos += int(n)
 	return v
 }
 

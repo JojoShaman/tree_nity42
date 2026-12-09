@@ -126,14 +126,14 @@ func handleCommit(r protocol.CommitReq, s *Server) {
 	s.topics[client.Topic].mu.Lock()
 	storageLength := uint32(
 		len(s.topics[client.Topic].storage))
-	s.topics[client.Topic].mu.Unlock()
-	s.mu.Unlock()
 	if client.Offset < storageLength {
-		client.Offset += 1
+		client.Offset = r.Offset
 		if storageLength-client.Offset > 0 {
 			client.Consumer.notify <- struct{}{}
 		}
 	}
+	s.topics[client.Topic].mu.Unlock()
+	s.mu.Unlock()
 }
 
 func handleList(r protocol.ListReq, s *Server) {

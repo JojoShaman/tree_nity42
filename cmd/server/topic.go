@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"strings"
 	"sync"
 	"syscall"
 	"treenity/protocol"
@@ -50,13 +49,25 @@ func (t *Topic) run(s *Server) {
 	}
 }
 
-func sendMessage(key string, value string, f *os.File) {
-	message := strings.Join([]string{key, value}, ":")
-	p_len := len(message)
+func sendMessage(key string, value string, f *os.File, offset uint32) {
+	keyLen := len(key)
+	valLen := len(value)
+	p_len := keyLen + valLen + 4*3
 	buff := make([]byte, 5+p_len)
-	buff[0] = protocol.StatusOK
-	binary.LittleEndian.PutUint32(buff[1:5], uint32(p_len))
-	copy(buff[5:], message)
+	pos := 0
+	buff[pos] = protocol.StatusOK
+	pos += 1
+	binary.LittleEndian.PutUint32(buff[pos:], uint32(p_len))
+	pos += 4
+	binary.LittleEndian.PutUint32(buff[pos:], offset)
+	pos += 4
+	binary.LittleEndian.PutUint32(buff[pos:], uint32(keyLen))
+	pos += 4
+	copy(buff[pos:], key)
+	pos += keyLen
+	binary.LittleEndian.PutUint32(buff[pos:], uint32(valLen))
+	pos += 4
+	copy(buff[pos:], []byte(value))
 	if _, err := f.Write(buff); err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
 	}
@@ -79,10 +90,11 @@ loop:
 			s.topics[client.Topic].mu.Lock()
 			m := s.topics[client.Topic].storage[client.Offset]
 			for {
+				fmt.Println(client.Prefix)
 				if client.Prefix == "" || m.key == client.Prefix {
 					s.topics[client.Topic].mu.Unlock()
 					s.mu.Unlock()
-					sendMessage(m.key, m.value, f)
+					sendMessage(m.key, m.value, f, client.Offset)
 					break
 				}
 				m = s.topics[client.Topic].storage[client.Offset]
@@ -91,7 +103,6 @@ loop:
 					s.mu.Unlock()
 					break
 				}
-				client.Offset += 1
 			}
 		case <-c.done:
 			return nil

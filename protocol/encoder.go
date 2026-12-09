@@ -37,12 +37,15 @@ func infoEncode(rType byte, pid uint32, args []string) ([]byte, error) {
 	return buff, nil
 }
 
-func CommitEncode(rType byte, pid uint32, clientName string) ([]byte, error) {
-	buff := make([]byte, 9+len(clientName))
+func CommitEncode(rType byte, pid uint32, clientName string, offset uint32) ([]byte, error) {
+	bodyLen := 4*2 + len(clientName)
+	buff := make([]byte, 9+bodyLen)
 	buff[0] = rType
 	binary.LittleEndian.PutUint32(buff[1:5], pid)
-	binary.LittleEndian.PutUint32(buff[5:9], uint32(len(clientName)))
-	copy(buff[9:], []byte(clientName))
+	binary.LittleEndian.PutUint32(buff[5:9], uint32(bodyLen))
+	binary.LittleEndian.PutUint32(buff[9:13], offset)
+	binary.LittleEndian.PutUint32(buff[13:17], uint32(len(clientName)))
+	copy(buff[17:], []byte(clientName))
 	return buff, nil
 }
 

@@ -1,0 +1,14 @@
+panic: runtime error: invalid memory address or nil pointer dereference
+[signal SIGSEGV: segmentation violation code=0x2 addr=0x10 pc=0x1002cf6b0]
+
+goroutine 1 [running]:
+main.handleCommit({{0x5ed57d380037?, 0x5ed57d342198?}, 0x7d316d8c?, {0x5ed5?}}, 0x5ed57d338000)
+	/Users/feevymac/42commoncore/circle5/treenity/cmd/server/handle_req.go:128 +0x120
+main.HandleRequest({0x1003d5868?, 0x5ed57d394000?}, 0x2?)
+	/Users/feevymac/42commoncore/circle5/treenity/cmd/server/handle_req.go:22 +0x94
+main.listen(0x5ed57d342000, 0x5ed57d338000)
+	/Users/feevymac/42commoncore/circle5/treenity/cmd/server/main.go:109 +0x84
+main.run()
+	/Users/feevymac/42commoncore/circle5/treenity/cmd/server/main.go:100 +0x2d0
+main.main()
+	/Users/feevymac/42commoncore/circle5/treenity/cmd/server/main.go:16 +0x1c

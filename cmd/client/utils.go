@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -19,14 +20,6 @@ type Msg struct {
 	Error error
 }
 
-// type MsgRaw struct {
-// 	KeySize   int32
-// 	Key       []byte
-// 	ValueSize int32
-// 	Value     string
-// 	Error     error
-// }
-
 func processInput(text string) Msg {
 	before, after, sep := strings.Cut(text, ":")
 	if _, _, sep2 := strings.Cut(after, ":"); sep2 || !sep {
@@ -37,31 +30,95 @@ func processInput(text string) Msg {
 	return Msg{Key: before, Value: after, Error: nil}
 }
 
-func scanner(ch chan Msg) {
+func textMode(ch chan Msg) {
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
 		if m := processInput(scanner.Text()); m.Error != nil {
-			fmt.Fprintln(os.Stderr, "error reading input:", m.Error)
+			ch <- m
+			return
 		} else {
 			ch <- m
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		fmt.Fprintln(os.Stderr, "error reading input:", err)
+		ch <- Msg{Key: "", Value: "", Error: &protocol.ExitError{
+			Code: int(protocol.StatusGeneral),
+			Msg:  err.Error()}}
 	}
 	close(ch)
 }
 
-func Produce(fifo string, pid uint32, topic string) error {
+func rawMode(ch chan Msg) {
+	defer close(ch)
+	in := bufio.NewReader(os.Stdin)
+
+	for {
+		var size [4]byte
+		if _, err := io.ReadFull(in, size[:]); err != nil {
+			if err == io.EOF {
+				return
+			} else {
+				ch <- Msg{Key: "", Value: "",
+					Error: errors.New("partial record at EOF")}
+				return
+			}
+		}
+		keyLen := binary.LittleEndian.Uint32(size[:])
+		if keyLen > 1024 {
+			ch <- Msg{Key: "", Value: "",
+				Error: errors.New("size too big")}
+			return
+		}
+		key := make([]byte, keyLen)
+		if _, err := io.ReadFull(in, key); err != nil {
+			ch <- Msg{Key: "", Value: "",
+				Error: errors.New("partial record at EOF")}
+			return
+		}
+		if _, err := io.ReadFull(in, size[:]); err != nil {
+			ch <- Msg{Key: "", Value: "",
+				Error: errors.New("partial record at EOF")}
+			return
+		}
+		valLen := binary.LittleEndian.Uint32(size[:])
+		if valLen > 1024-keyLen {
+			ch <- Msg{Key: "", Value: "",
+				Error: errors.New("message too long")}
+			return
+		}
+		value := make([]byte, valLen)
+		if _, err := io.ReadFull(in, value); err != nil {
+			ch <- Msg{Key: "", Value: "",
+				Error: errors.New("partial record at EOF")}
+			return
+		}
+		ch <- Msg{Key: string(key), Value: string(value), Error: nil}
+	}
+}
+
+func scanner(ch chan Msg, raw bool) {
+	if raw == true {
+		rawMode(ch)
+	} else {
+		textMode(ch)
+	}
+}
+
+func Produce(fifo string, pid uint32, topic string, raw bool) error {
 	produceCh := make(chan Msg, 1)
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	go scanner(produceCh)
+	go scanner(produceCh, raw)
 	for {
 		select {
 		case publish, ok := <-produceCh:
 			if !ok {
 				return nil
+			}
+			if publish.Error != nil {
+				return &protocol.ExitError{
+					Code: int(protocol.StatusGeneral),
+					Msg:  publish.Error.Error()}
 			}
 			if message, err := protocol.ProduceEncode(
 				protocol.TypeProduce,
@@ -85,7 +142,27 @@ func Produce(fifo string, pid uint32, topic string) error {
 	}
 }
 
-func Consume(r io.Reader, fifo string, pid uint32, client string) error {
+type Payload struct {
+	Offset  uint32
+	Message string
+}
+
+func decodeMessage(payload []byte) (Payload, error) {
+	r := protocol.Reader{Body: payload}
+	offset := r.ReadUint32()
+	key := r.ReadString()
+	value := r.ReadString()
+	if r.Err != nil {
+		return Payload{}, &protocol.ExitError{
+			Code: int(protocol.StatusGeneral),
+			Msg:  r.Err.Error()}
+	}
+	return Payload{
+		Offset:  offset,
+		Message: strings.Join([]string{key, value}, ":")}, nil
+}
+
+func Consume(r io.Reader, fifo string, pid uint32, client string, raw bool) error {
 	msgCh := make(chan protocol.Response, 16)
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
@@ -98,9 +175,17 @@ func Consume(r io.Reader, fifo string, pid uint32, client string) error {
 					Code: int(protocol.StatusIPC),
 					Msg:  "\nserver not responding"}
 			}
-			fmt.Println(string(msg.Payload))
+			decoded, err := decodeMessage(msg.Payload)
+			if err != nil {
+				return err
+			}
+			if raw == true {
+				os.Stdout.Write(msg.Payload)
+			} else {
+				fmt.Println(string(decoded.Message))
+			}
 			if commit, err := protocol.CommitEncode(
-				protocol.TypeCommit, pid, client); err != nil {
+				protocol.TypeCommit, pid, client, decoded.Offset+1); err != nil {
 				return &protocol.ExitError{
 					Code: int(protocol.StatusGeneral),
 					Msg:  err.Error()}

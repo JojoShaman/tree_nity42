@@ -69,7 +69,13 @@ func run() error {
 		}()
 	}
 	if args[2] == "produce" {
-		return Produce(args[1], pid, args[3])
+		prodRaw := false
+		if len(args) == 5 {
+			if args[4] == "--raw" {
+				prodRaw = true
+			}
+		}
+		return Produce(args[1], pid, args[3], prodRaw)
 	}
 	if err := SendRequest(args[1], r.Req); err != nil {
 		return err
@@ -87,5 +93,5 @@ func run() error {
 			Msg:  sub.err.Error()}
 	}
 	defer sub.file.Close()
-	return Consume(sub.file, args[1], pid, args[4])
+	return Consume(sub.file, args[1], pid, args[4], r.Raw)
 }

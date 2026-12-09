@@ -6,12 +6,12 @@ import (
 )
 
 func decodeProduce(body []byte, pid uint32) (ProduceReq, error) {
-	r := Reader{body: body}
-	topic := r.readString()
-	key := r.readString()
-	value := r.readString()
-	if r.err != nil {
-		return ProduceReq{}, r.err
+	r := Reader{Body: body}
+	topic := r.ReadString()
+	key := r.ReadString()
+	value := r.ReadString()
+	if r.Err != nil {
+		return ProduceReq{}, r.Err
 	}
 	return ProduceReq{
 		Topic: topic,
@@ -21,15 +21,28 @@ func decodeProduce(body []byte, pid uint32) (ProduceReq, error) {
 	}, nil
 }
 
+func decodeCommit(body []byte, pid uint32) (CommitReq, error) {
+	r := Reader{Body: body}
+	offset := r.ReadUint32()
+	name := r.ReadString()
+	if r.Err != nil {
+		return CommitReq{}, r.Err
+	}
+	return CommitReq{
+		Client: name,
+		Offset: offset,
+		Base:   Base{PID: pid}}, nil
+}
+
 func decodeSubscribe(body []byte, pid uint32) (SubscribeReq, error) {
-	r := Reader{body: body}
+	r := Reader{Body: body}
 	flag := r.readByte() == 1
-	offset := r.readUint32()
-	topic := r.readString()
-	name := r.readString()
-	prefix := r.readString()
-	if r.err != nil {
-		return SubscribeReq{}, r.err
+	offset := r.ReadUint32()
+	topic := r.ReadString()
+	name := r.ReadString()
+	prefix := r.ReadString()
+	if r.Err != nil {
+		return SubscribeReq{}, r.Err
 	}
 	return SubscribeReq{
 		Topic:      topic,
@@ -46,9 +59,7 @@ func Decode(header, body []byte) (Request, error) {
 	pid := binary.LittleEndian.Uint32(header[1:5])
 	switch h {
 	case TypeCommit:
-		return CommitReq{
-			Client: string(body),
-			Base:   Base{PID: pid}}, nil
+		return decodeCommit(body, pid)
 	case TypeProduce:
 		return decodeProduce(body, pid)
 	case TypeSubscribe:
